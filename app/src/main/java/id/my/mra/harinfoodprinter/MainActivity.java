@@ -550,6 +550,7 @@ public class MainActivity extends Activity {
 
         webView.addJavascriptInterface(new PrintBridge(), "HarinPrint");
         webView.addJavascriptInterface(new GpsBridge(), "HarinGps");
+        webView.addJavascriptInterface(new GoogleBridge(webView), "HarinGoogle");
         webView.addJavascriptInterface(new NativeBridge(webView), "HarinNative");
         webView.setDownloadListener(downloadListener(webView));
         st.setGeolocationEnabled(true);
