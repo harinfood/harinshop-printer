@@ -685,6 +685,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        webView.onPause();
+        // paksa cookie login (ingat saya) ditulis ke disk sebelum aplikasi bisa ditutup paksa
+        android.webkit.CookieManager.getInstance().flush();
+    }
+
+    @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_BACK && popupContainer != null) {
             closePopupOverlay();
