@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -30,18 +31,22 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Layanan latar depan: tetap memeriksa pesanan pelanggan baru & mencetaknya ke printer Bluetooth
- * walaupun layar HP terkunci atau aplikasi tidak sedang dibuka.
+ * Layanan latar depan: mencetak pesanan otomatis ke printer Bluetooth, menampilkan notifikasi
+ * marketplace (pesanan baru beserta invoice), dan memberi tahu jika printer atau Bluetooth bermasalah.
  */
 public class PrintService extends Service {
     private static final String BASE = "https://toko.harinfood.mra.my.id/";
     private static final String CHANNEL = "harin_print";
     private static final int NOTIF_ID = 4101;
+    private static final long NOTIF_MS = 10000;
 
     private volatile boolean running = false;
     private Thread worker;
     private PowerManager.WakeLock wakeLock;
+    private String mainText = "Menunggu pesanan…";
+    private String notifState = "Notifikasi: menunggu";
     private String lastText = "";
+    private long lastNotifCheck = 0;
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -51,7 +56,7 @@ public class PrintService extends Service {
         SharedPreferences prefs = getSharedPreferences("harin", Context.MODE_PRIVATE);
         if (!prefs.getBoolean("bgservice", false)) { stopSelf(); return START_NOT_STICKY; }
         try {
-            Notification n = buildNotification("Menunggu pesanan…");
+            Notification n = buildNotification(mainText + "\n" + notifState);
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
             else startForeground(NOTIF_ID, n);
         } catch (Exception e) { stopSelf(); return START_NOT_STICKY; }
@@ -76,7 +81,7 @@ public class PrintService extends Service {
         super.onDestroy();
     }
 
-    // ---------- notifikasi ----------
+    // ---------- notifikasi layanan (persisten) ----------
     private Notification buildNotification(String text) {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Cetak otomatis", NotificationManager.IMPORTANCE_LOW);
@@ -89,22 +94,36 @@ public class PrintService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         b.setContentTitle("Harinfood Pos aktif")
          .setContentText(text)
+         .setStyle(new Notification.BigTextStyle().bigText(text))
          .setSmallIcon(android.R.drawable.ic_menu_info_details)
          .setContentIntent(pi)
          .setOngoing(true);
         return b.build();
     }
 
-    private void status(String text) {
-        if (text.equals(lastText)) return;
-        lastText = text;
+    private void publish() {
+        String t = mainText + "\n" + notifState;
+        if (t.equals(lastText)) return;
+        lastText = t;
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) nm.notify(NOTIF_ID, buildNotification(text));
+            if (nm != null) nm.notify(NOTIF_ID, buildNotification(t));
         } catch (Exception ignored) {}
     }
 
-    // ---------- pemeriksaan pesanan ----------
+    private void status(String text) {
+        mainText = text;
+        publish();
+    }
+
+    /** Baris kedua notifikasi persisten: menjelaskan kondisi notifikasi marketplace. */
+    private void setNotifState(String okText) {
+        String p = AlertNotifier.problem(this);
+        notifState = p.isEmpty() ? "Notifikasi: " + okText : "Notifikasi: " + p;
+        publish();
+    }
+
+    // ---------- loop utama ----------
     private void loop() {
         while (running) {
             long wait = 4000;
@@ -129,6 +148,11 @@ public class PrintService extends Service {
                             if (!processOrder(ids.getInt(i), cookie)) { wait = 10000; break; }
                         }
                     }
+                    if (System.currentTimeMillis() - lastNotifCheck >= NOTIF_MS) {
+                        lastNotifCheck = System.currentTimeMillis();
+                        checkNotifications(cookie);
+                        checkBluetooth();
+                    }
                 }
             } catch (InterruptedException ie) {
                 return;
@@ -140,9 +164,63 @@ public class PrintService extends Service {
         }
     }
 
+    /**
+     * Ambil notifikasi marketplace yang baru (pesanan baru, invoice, dsb.) lalu tampilkan.
+     * Akun yang baru login di HP ini hanya menyimpan posisi terakhir, sehingga notifikasi lama
+     * tidak dibunyikan ulang.
+     */
+    private void checkNotifications(String cookie) {
+        SharedPreferences sp = getSharedPreferences("harin_notif", Context.MODE_PRIVATE);
+        try {
+            long since = sp.getLong("last", 0);
+            JSONObject r = http("GET", BASE + "api_notif.php?action=poll&since=" + since, null, cookie);
+            if (r == null || !"success".equals(r.optString("status"))) {
+                setNotifState("server belum merespons (cek api_notif.php sudah diupload)");
+                return;
+            }
+            JSONObject d = r.getJSONObject("data");
+            long uid = d.getLong("uid");
+            long latest = d.getLong("latest");
+            JSONArray items = d.getJSONArray("items");
+
+            if (sp.getLong("uid", -1) != uid) {
+                // akun berbeda atau pertama kali: anggap semua notifikasi lama sudah terbaca
+                sp.edit().putLong("uid", uid).putLong("last", latest).apply();
+                setNotifState("aktif, menunggu pesanan baru");
+                return;
+            }
+            long last = since;
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.getJSONObject(i);
+                long id = it.getLong("id");
+                String title = it.optString("title", "");
+                if (title.isEmpty()) title = "Notifikasi HARINSHOP";
+                AlertNotifier.show(this, "notif:" + id, title, it.optString("message", ""));
+                last = Math.max(last, id);
+            }
+            if (last != since) sp.edit().putLong("last", last).apply();
+            setNotifState("aktif, menunggu pesanan baru");
+        } catch (Exception e) {
+            setNotifState("error " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** Beri tahu bila Bluetooth HP mati padahal printer sudah dipilih. */
+    private void checkBluetooth() {
+        SharedPreferences prefs = getSharedPreferences("harin", Context.MODE_PRIVATE);
+        if (prefs.getString("printer", "").isEmpty()) return;
+        BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
+        if (ad == null || !ad.isEnabled()) {
+            AlertNotifier.notifyOnce(this, "local:bt", "Bluetooth HP mati",
+                    "Nyalakan Bluetooth agar pesanan bisa dicetak otomatis.");
+        } else {
+            AlertNotifier.clear(this, "local:bt");
+        }
+    }
+
     private static Bitmap logoBmp = null;
 
-    /** Unduh gambar header struk (receipt_header.png) sekali saja (dipakai bila pengaturan "Logo & Header di Struk" aktif). */
+    /** Unduh gambar header struk sekali saja (dipakai bila pengaturan "Logo & Header di Struk" aktif). */
     private Bitmap logo(String cookie) {
         if (logoBmp != null) return logoBmp;
         try {
@@ -178,14 +256,17 @@ public class PrintService extends Service {
         }
         String result = BtPrinter.send(this, bytes);
         if ("OK".equals(result)) {
+            AlertNotifier.clear(this, "local:printer");
             // tandai selesai di server supaya tidak dicetak ulang
             try { http("POST", BASE + "api_print.php?action=done", "id=" + id, cookie); } catch (Exception ignored) {}
             status("Tercetak #" + invoice + " • " + new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()));
             Thread.sleep(800);
             return true;
         }
-        // gagal: lepaskan klaim supaya dicoba lagi
+        // gagal: lepaskan klaim supaya dicoba lagi, dan beri tahu sekali
         try { http("POST", BASE + "api_print.php?action=release_auto_print", "id=" + id, cookie); } catch (Exception ignored) {}
+        AlertNotifier.notifyOnce(this, "local:printer", "Printer gagal mencetak",
+                "Pesanan #" + invoice + " belum tercetak: " + result);
         status("Gagal cetak #" + invoice + ": " + result);
         return false;
     }
