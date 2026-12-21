@@ -30,7 +30,9 @@ public class GoogleAuthActivity extends Activity {
                 .requestIdToken(cid)
                 .build();
         GoogleSignInClient client = GoogleSignIn.getClient(this, gso);
-        startActivityForResult(client.getSignInIntent(), REQ);
+        // Lupakan akun Google yang dipakai sebelumnya, lalu tampilkan pemilih akun baru.
+        // Dipanggil apa pun hasil signOut, supaya login tidak tertahan.
+        client.signOut().addOnCompleteListener(t -> startActivityForResult(client.getSignInIntent(), REQ));
     }
 
     @Override
