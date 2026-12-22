@@ -162,22 +162,10 @@ public final class ReceiptRenderer {
     // ---------- susun & ubah ke ESC/POS ----------
     private byte[] build(JSONObject r, Bitmap logo) throws Exception {
         if (r.optBoolean("logo", false) && logo != null) logoHeader(r, logo);
-        else centerText(r.optString("store"), 19, 800, Color.BLACK);
+        else centerText(r.optString("store"), 24, 900, Color.BLACK);
 
-        // alamat toko: satu baris, huruf mengecil sampai muat
-        String addr = r.optString("address").replaceAll("\\s+", " ").trim();
-        float ap = 11;
-        while (ap > 6) {
-            setFont(measure, ap, 400, false);
-            if (measure.measureText(addr) <= CW) break;
-            ap -= 0.25f;
-        }
-        final float addrPx = ap;
-        final String addrText = addr;
-        final float ay = y;
-        final Paint addrPaint = paint(addrPx, 400, false, Color.parseColor("#222222"), Paint.Align.CENTER);
-        ops.add(c -> text(c, addrPaint, addrText, W / 2f, ay));
-        y += lh(addrPx);
+        // alamat toko: ukuran sama dengan footer, dibungkus rapi di tengah
+        centerText(r.optString("address").replaceAll("\\s+", " ").trim(), 11.5f, 600, Color.parseColor("#222222"));
 
         centerText(r.optString("wa"), 11, 400, Color.parseColor("#222222"));
         dashed();
