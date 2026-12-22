@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -21,6 +22,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -30,18 +33,23 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Layanan latar depan: tetap memeriksa pesanan pelanggan baru & mencetaknya ke printer Bluetooth
- * walaupun layar HP terkunci atau aplikasi tidak sedang dibuka.
+ * Layanan latar depan: mencetak pesanan otomatis ke printer Bluetooth, mengambil notifikasi marketplace
+ * (dengan suara MP3 dari admin), dan memberi tahu bila printer atau Bluetooth bermasalah.
+ * Notifikasi status layanan (persisten) senyap.
  */
 public class PrintService extends Service {
     private static final String BASE = "https://toko.harinfood.mra.my.id/";
     private static final String CHANNEL = "harin_print";
     private static final int NOTIF_ID = 4101;
+    private static final long NOTIF_MS = 10000;
 
     private volatile boolean running = false;
     private Thread worker;
     private PowerManager.WakeLock wakeLock;
+    private String mainText = "Menunggu pesanan…";
+    private String notifState = "Notifikasi: menunggu";
     private String lastText = "";
+    private long lastNotifCheck = 0;
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -51,7 +59,7 @@ public class PrintService extends Service {
         SharedPreferences prefs = getSharedPreferences("harin", Context.MODE_PRIVATE);
         if (!prefs.getBoolean("bgservice", false)) { stopSelf(); return START_NOT_STICKY; }
         try {
-            Notification n = buildNotification("Menunggu pesanan…");
+            Notification n = buildNotification(mainText + "\n" + notifState);
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
             else startForeground(NOTIF_ID, n);
         } catch (Exception e) { stopSelf(); return START_NOT_STICKY; }
@@ -76,10 +84,11 @@ public class PrintService extends Service {
         super.onDestroy();
     }
 
-    // ---------- notifikasi ----------
+    // ---------- notifikasi layanan (persisten, senyap) ----------
     private Notification buildNotification(String text) {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel ch = new NotificationChannel(CHANNEL, "Cetak otomatis", NotificationManager.IMPORTANCE_LOW);
+            ch.setSound(null, null);
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.createNotificationChannel(ch);
         }
@@ -89,22 +98,36 @@ public class PrintService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         b.setContentTitle("Harinfood Pos aktif")
          .setContentText(text)
+         .setStyle(new Notification.BigTextStyle().bigText(text))
          .setSmallIcon(android.R.drawable.ic_menu_info_details)
          .setContentIntent(pi)
          .setOngoing(true);
         return b.build();
     }
 
-    private void status(String text) {
-        if (text.equals(lastText)) return;
-        lastText = text;
+    private void publish() {
+        String t = mainText + "\n" + notifState;
+        if (t.equals(lastText)) return;
+        lastText = t;
         try {
             NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) nm.notify(NOTIF_ID, buildNotification(text));
+            if (nm != null) nm.notify(NOTIF_ID, buildNotification(t));
         } catch (Exception ignored) {}
     }
 
-    // ---------- pemeriksaan pesanan ----------
+    private void status(String text) {
+        mainText = text;
+        publish();
+    }
+
+    /** Baris kedua notifikasi persisten: menjelaskan kondisi notifikasi marketplace. */
+    private void setNotifState(String okText) {
+        String p = AlertNotifier.problem(this);
+        notifState = p.isEmpty() ? "Notifikasi: " + okText : "Notifikasi: " + p;
+        publish();
+    }
+
+    // ---------- loop utama ----------
     private void loop() {
         while (running) {
             long wait = 4000;
@@ -129,14 +152,110 @@ public class PrintService extends Service {
                             if (!processOrder(ids.getInt(i), cookie)) { wait = 10000; break; }
                         }
                     }
+                    if (System.currentTimeMillis() - lastNotifCheck >= NOTIF_MS) {
+                        lastNotifCheck = System.currentTimeMillis();
+                        checkNotifications(cookie);
+                        checkBluetooth();
+                    }
                 }
             } catch (InterruptedException ie) {
                 return;
             } catch (Exception e) {
-                // jaringan putus / server sibuk: coba lagi nanti
-                wait = 8000;
+                wait = 8000; // jaringan putus / server sibuk: coba lagi nanti
             }
             try { Thread.sleep(wait); } catch (InterruptedException ie) { return; }
+        }
+    }
+
+    /**
+     * Ambil notifikasi marketplace (pesanan baru, invoice, dsb.), tampilkan, dan bunyikan.
+     * Akun yang baru login di HP ini hanya menyimpan posisi terakhir, sehingga notifikasi lama
+     * tidak dibunyikan ulang.
+     */
+    private void checkNotifications(String cookie) {
+        SharedPreferences sp = getSharedPreferences("harin_notif", Context.MODE_PRIVATE);
+        try {
+            long since = sp.getLong("last", 0);
+            JSONObject r = http("GET", BASE + "api_notif.php?action=poll&since=" + since, null, cookie);
+            if (r == null || !"success".equals(r.optString("status"))) {
+                setNotifState("server belum merespons (cek api_notif.php sudah diupload)");
+                return;
+            }
+            JSONObject d = r.getJSONObject("data");
+            long uid = d.getLong("uid");
+            long latest = d.getLong("latest");
+            JSONArray items = d.getJSONArray("items");
+            syncSound(d);
+
+            if (sp.getLong("uid", -1) != uid) {
+                sp.edit().putLong("uid", uid).putLong("last", latest).apply();
+                setNotifState("aktif, menunggu pesanan baru");
+                return;
+            }
+            long last = since;
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.getJSONObject(i);
+                long id = it.getLong("id");
+                String title = it.optString("title", "");
+                if (title.isEmpty()) title = "Notifikasi HARINSHOP";
+                AlertNotifier.show(this, "notif:" + id, title, it.optString("message", ""));
+                last = Math.max(last, id);
+            }
+            if (last != since) sp.edit().putLong("last", last).apply();
+            setNotifState("aktif, menunggu pesanan baru");
+        } catch (Exception e) {
+            setNotifState("error " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** Unduh atau hapus berkas suara notifikasi sesuai pengaturan admin (hanya bila versinya berubah). */
+    private void syncSound(JSONObject d) {
+        SharedPreferences sp = getSharedPreferences("harin_sound", Context.MODE_PRIVATE);
+        long ver = d.optLong("sound_v", 0);
+        if (ver == sp.getLong("ver", 0)) return;
+        String rel = d.optString("sound", "");
+        File f = new File(getFilesDir(), AlertNotifier.SOUND_FILE);
+        try {
+            if (rel.isEmpty()) {
+                f.delete();
+            } else {
+                final long MAX = 2L * 1024 * 1024;
+                File tmp = new File(getFilesDir(), "notif_sound.tmp");
+                HttpURLConnection c = (HttpURLConnection) new URL(BASE + rel).openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(20000);
+                long total = 0;
+                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > MAX) break;
+                        out.write(buf, 0, n);
+                    }
+                } finally {
+                    c.disconnect();
+                }
+                if (total == 0 || total > MAX) { tmp.delete(); return; }
+                f.delete();
+                if (!tmp.renameTo(f)) return;
+            }
+            sp.edit().putLong("ver", ver).apply();
+        } catch (Exception ignored) {
+            // dicoba lagi pada pengecekan berikutnya
+        }
+    }
+
+    /** Beri tahu bila Bluetooth HP mati padahal printer sudah dipilih. */
+    private void checkBluetooth() {
+        SharedPreferences prefs = getSharedPreferences("harin", Context.MODE_PRIVATE);
+        if (prefs.getString("printer", "").isEmpty()) return;
+        BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
+        if (ad == null || !ad.isEnabled()) {
+            AlertNotifier.notifyOnce(this, "local:bt", "Bluetooth HP mati",
+                    "Nyalakan Bluetooth agar pesanan bisa dicetak otomatis.");
+        } else {
+            AlertNotifier.clear(this, "local:bt");
         }
     }
 
