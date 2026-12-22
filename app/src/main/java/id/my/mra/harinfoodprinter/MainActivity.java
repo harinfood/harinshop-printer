@@ -255,6 +255,21 @@ public class MainActivity extends Activity {
             }).start();
         }
 
+        /** Cetak struk LANGSUNG dari data JSON (berfungsi tanpa internet): dirender di HP lalu dikirim ke printer Bluetooth. */
+        @JavascriptInterface
+        public void printReceipt(final String jobId, final String json) {
+            new Thread(() -> {
+                String r;
+                try {
+                    JSONObject o = new JSONObject(json);
+                    r = sendBytesToPrinter(ReceiptRenderer.render(o, null));
+                } catch (Exception e) {
+                    r = "Struk gagal dicetak: " + (e.getMessage() == null ? e.toString() : e.getMessage());
+                }
+                notifyPrintDone(jobId, r);
+            }).start();
+        }
+
         @JavascriptInterface
         public boolean print(String base64Data) {
             Uri data = Uri.parse("rawbt:base64," + base64Data);
