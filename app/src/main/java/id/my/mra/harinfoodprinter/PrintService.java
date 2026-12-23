@@ -50,6 +50,7 @@ public class PrintService extends Service {
     private String notifState = "Notifikasi: menunggu";
     private String lastText = "";
     private long lastNotifCheck = 0;
+    private Thread watcher;
 
     @Override
     public IBinder onBind(Intent intent) { return null; }
@@ -57,7 +58,6 @@ public class PrintService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         SharedPreferences prefs = getSharedPreferences("harin", Context.MODE_PRIVATE);
-        if (!prefs.getBoolean("bgservice", false)) { stopSelf(); return START_NOT_STICKY; }
         try {
             Notification n = buildNotification(mainText + "\n" + notifState);
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
@@ -72,6 +72,8 @@ public class PrintService extends Service {
             } catch (Exception ignored) {}
             worker = new Thread(this::loop, "harin-print");
             worker.start();
+            watcher = new Thread(this::watchLoop, "harin-notif");
+            watcher.start();
         }
         return START_STICKY;
     }
@@ -80,6 +82,7 @@ public class PrintService extends Service {
     public void onDestroy() {
         running = false;
         if (worker != null) worker.interrupt();
+        if (watcher != null) watcher.interrupt();
         try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) {}
         super.onDestroy();
     }
@@ -105,7 +108,7 @@ public class PrintService extends Service {
         return b.build();
     }
 
-    private void publish() {
+    private synchronized void publish() {
         String t = mainText + "\n" + notifState;
         if (t.equals(lastText)) return;
         lastText = t;
@@ -115,13 +118,13 @@ public class PrintService extends Service {
         } catch (Exception ignored) {}
     }
 
-    private void status(String text) {
+    private synchronized void status(String text) {
         mainText = text;
         publish();
     }
 
     /** Baris kedua notifikasi persisten: menjelaskan kondisi notifikasi marketplace. */
-    private void setNotifState(String okText) {
+    private synchronized void setNotifState(String okText) {
         String p = AlertNotifier.problem(this);
         notifState = p.isEmpty() ? "Notifikasi: " + okText : "Notifikasi: " + p;
         publish();
@@ -133,9 +136,12 @@ public class PrintService extends Service {
             long wait = 4000;
             try {
                 SharedPreferences prefs = getSharedPreferences("harin", Context.MODE_PRIVATE);
-                if (!prefs.getBoolean("bgservice", false)) { stopSelf(); return; }
+                boolean printOn = prefs.getBoolean("bgservice", false);
                 String cookie = CookieManager.getInstance().getCookie(BASE);
-                if (cookie == null || cookie.isEmpty()) {
+                if (!printOn) {
+                    status("Notifikasi aktif • cetak otomatis dimatikan");
+                    wait = 10000;
+                } else if (cookie == null || cookie.isEmpty()) {
                     status("Belum login kasir — buka aplikasi & login");
                     wait = 10000;
                 } else {
@@ -154,7 +160,6 @@ public class PrintService extends Service {
                     }
                     if (System.currentTimeMillis() - lastNotifCheck >= NOTIF_MS) {
                         lastNotifCheck = System.currentTimeMillis();
-                        checkNotifications(cookie);
                         checkBluetooth();
                     }
                 }
@@ -176,9 +181,10 @@ public class PrintService extends Service {
         SharedPreferences sp = getSharedPreferences("harin_notif", Context.MODE_PRIVATE);
         try {
             long since = sp.getLong("last", 0);
-            JSONObject r = http("GET", BASE + "api_notif.php?action=poll&since=" + since, null, cookie);
+            JSONObject r = httpWait(BASE + "api_notif.php?action=wait&timeout=20&since=" + since, cookie);
             if (r == null || !"success".equals(r.optString("status"))) {
                 setNotifState("server belum merespons (cek api_notif.php sudah diupload)");
+                sleepQuiet(3000);
                 return;
             }
             JSONObject d = r.getJSONObject("data");
@@ -205,6 +211,43 @@ public class PrintService extends Service {
             setNotifState("aktif, menunggu pesanan baru");
         } catch (Exception e) {
             setNotifState("error " + e.getClass().getSimpleName());
+            sleepQuiet(3000);
+        }
+    }
+
+    /** Pemantau notifikasi terpisah dari antrean cetak: menunggu di server dan langsung menerima pesanan baru. */
+    private void watchLoop() {
+        while (running) {
+            String cookie = CookieManager.getInstance().getCookie(BASE);
+            if (cookie == null || cookie.isEmpty()) { sleepQuiet(5000); continue; }
+            checkNotifications(cookie);
+        }
+    }
+
+    private void sleepQuiet(long ms) {
+        try { Thread.sleep(ms); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+    }
+
+    /** GET yang menunggu lebih lama (untuk long-polling): batas baca 35 detik. */
+    private JSONObject httpWait(String url, String cookie) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        try {
+            c.setRequestMethod("GET");
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(35000);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("Cookie", cookie);
+            c.setRequestProperty("Accept", "application/json");
+            InputStream is = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (is == null) return null;
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+            is.close();
+            try { return new JSONObject(bo.toString("UTF-8")); } catch (Exception e) { return null; }
+        } finally {
+            c.disconnect();
         }
     }
 

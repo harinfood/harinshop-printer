@@ -157,6 +157,18 @@ public class MainActivity extends Activity {
         return Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** Minta pengecualian baterai sekali agar sistem tidak mematikan layanan saat aplikasi ditutup. */
+    private void askBatteryExemptOnce() {
+        if (prefs().getBoolean("batt_asked", false)) return;
+        prefs().edit().putBoolean("batt_asked", true).apply();
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void startBgService() {
         if (!hasBtConnect()) {
             Toast.makeText(this, "Izinkan akses Bluetooth agar cetak otomatis bisa jalan di latar belakang", Toast.LENGTH_LONG).show();
@@ -213,7 +225,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setBackgroundPrint(final boolean on) {
             prefs().edit().putBoolean("bgservice", on).apply();
-            runOnUiThread(() -> { if (on) startBgService(); else stopBgService(); });
+            runOnUiThread(() -> startBgService()); // layanan tetap hidup agar notifikasi tetap masuk
         }
 
         @JavascriptInterface
@@ -644,7 +656,10 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (prefs().getBoolean("bgservice", false)) startBgService();
+        // Layanan selalu dinyalakan: notifikasi tetap masuk walau aplikasi ditutup
+        prefs().edit().putBoolean("autostart", true).apply();
+        startBgService();
+        askBatteryExemptOnce();
 
         if (savedInstanceState != null) webView.restoreState(savedInstanceState);
         else webView.loadUrl(START_URL);
