@@ -42,6 +42,8 @@ public class PrintService extends Service {
     private static final String CHANNEL = "harin_print";
     private static final int NOTIF_ID = 4101;
     private static final long NOTIF_MS = 10000;
+    /** User-Agent seperti browser HP, agar sistem keamanan hosting tidak menganggap aplikasi sebagai bot. */
+    private static final String UA = "Mozilla/5.0 (Linux; Android 13; HARINSHOP-Printer) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
 
     private volatile boolean running = false;
     private Thread worker;
@@ -222,7 +224,12 @@ public class PrintService extends Service {
     }
 
     private String safeCode(HttpURLConnection c) {
-        try { return String.valueOf(c.getResponseCode()); } catch (Exception e) { return "?"; }
+        try {
+            int code = c.getResponseCode();
+            String loc = c.getHeaderField("Location");
+            if (loc == null) return String.valueOf(code);
+            return code + " → " + (loc.length() > 70 ? loc.substring(0, 70) + "…" : loc);
+        } catch (Exception e) { return "?"; }
     }
 
     /** Pesan status cetak yang menjelaskan penyebab sebenarnya. */
@@ -260,6 +267,7 @@ public class PrintService extends Service {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setRequestMethod("GET");
+            c.setRequestProperty("User-Agent", UA);
             c.setConnectTimeout(8000);
             c.setReadTimeout(35000);
             c.setInstanceFollowRedirects(false);
@@ -293,6 +301,7 @@ public class PrintService extends Service {
                 File tmp = new File(getFilesDir(), "notif_sound.tmp");
                 HttpURLConnection c = (HttpURLConnection) new URL(BASE + rel).openConnection();
                 c.setConnectTimeout(10000);
+                c.setRequestProperty("User-Agent", UA);
                 c.setReadTimeout(20000);
                 long total = 0;
                 try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp)) {
@@ -383,6 +392,7 @@ public class PrintService extends Service {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         try {
             c.setRequestMethod(method);
+            c.setRequestProperty("User-Agent", UA);
             c.setConnectTimeout(8000);
             c.setReadTimeout(15000);
             c.setInstanceFollowRedirects(false);
