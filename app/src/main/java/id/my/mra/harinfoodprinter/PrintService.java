@@ -147,7 +147,7 @@ public class PrintService extends Service {
                 } else {
                     JSONObject q = http("GET", BASE + "api_print.php?action=auto_print_queue", null, cookie);
                     if (q == null || !"success".equals(q.optString("status"))) {
-                        status("Sesi kasir berakhir — buka aplikasi & login ulang");
+                        status(cetakMessage(q));
                         wait = 10000;
                     } else {
                         JSONArray ids = q.getJSONObject("data").getJSONArray("ids");
@@ -183,7 +183,7 @@ public class PrintService extends Service {
             long since = sp.getLong("last", 0);
             JSONObject r = httpWait(BASE + "api_notif.php?action=wait&timeout=20&since=" + since, cookie);
             if (r == null || !"success".equals(r.optString("status"))) {
-                setNotifState("server belum merespons (cek api_notif.php sudah diupload)");
+                setNotifState(notifMessage(r));
                 sleepQuiet(3000);
                 return;
             }
@@ -213,6 +213,23 @@ public class PrintService extends Service {
             setNotifState("error " + e.getClass().getSimpleName());
             sleepQuiet(3000);
         }
+    }
+
+    /** Pesan status cetak yang menjelaskan penyebab sebenarnya. */
+    private String cetakMessage(JSONObject q) {
+        if (q == null) return "Cetak: server tidak menjawab, cek koneksi";
+        String m = q.optString("message", "");
+        if (m.contains("Belum login")) return "Belum login — buka aplikasi & login";
+        if (m.contains("Toko tidak")) return "Akun ini bukan penjual atau kasir — cetak tidak tersedia";
+        return "Cetak: " + (m.isEmpty() ? "tidak bisa dibaca" : m);
+    }
+
+    /** Pesan status notifikasi yang menjelaskan penyebab sebenarnya. */
+    private String notifMessage(JSONObject r) {
+        if (r == null) return "server tidak menjawab — pastikan api_notif.php sudah diupload";
+        String m = r.optString("message", "");
+        if (m.contains("Belum login")) return "belum login — buka aplikasi & login";
+        return "server: " + (m.isEmpty() ? "tidak bisa dibaca" : m);
     }
 
     /** Pemantau notifikasi terpisah dari antrean cetak: menunggu di server dan langsung menerima pesanan baru. */
