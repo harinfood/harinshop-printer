@@ -142,7 +142,7 @@ public class PrintService extends Service {
                 boolean printOn = prefs.getBoolean("bgservice", false);
                 String cookie = CookieManager.getInstance().getCookie(BASE);
                 if (!printOn) {
-                    status("Notifikasi aktif • cetak otomatis dimatikan");
+                    status(idleText());
                     wait = 10000;
                 } else if (cookie == null || cookie.isEmpty()) {
                     status("Belum login kasir — buka aplikasi & login");
@@ -154,9 +154,7 @@ public class PrintService extends Service {
                         wait = 10000;
                     } else {
                         JSONArray ids = q.getJSONObject("data").getJSONArray("ids");
-                        if (ids.length() == 0) {
-                            status("Siaga • " + new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date()));
-                        }
+                        if (ids.length() == 0) status(idleText());
                         for (int i = 0; i < ids.length() && running; i++) {
                             if (!processOrder(ids.getInt(i), cookie)) { wait = 10000; break; }
                         }
@@ -194,6 +192,8 @@ public class PrintService extends Service {
             long uid = d.getLong("uid");
             long latest = d.getLong("latest");
             JSONArray items = d.getJSONArray("items");
+            String role = d.optString("role", "");
+            if (!role.isEmpty()) getSharedPreferences("harin", Context.MODE_PRIVATE).edit().putString("role", role).apply();
             syncSound(d);
 
             if (sp.getLong("uid", -1) != uid) {
@@ -233,12 +233,37 @@ public class PrintService extends Service {
         } catch (Exception e) { return "?"; }
     }
 
+    /** Pesan singkat di notifikasi layanan, disesuaikan dengan peran akun yang sedang login. */
+    private String idleText() {
+        String role = getSharedPreferences("harin", Context.MODE_PRIVATE).getString("role", "");
+        switch (role) {
+            case "seller":      return "Cek laporan penjualan hari ini agar toko selalu on time";
+            case "cashier":     return "Pantau pesanan masuk dan pastikan setiap transaksi tercatat";
+            case "buyer":       return buyerPromo();
+            case "super_admin": return "Pantau pendaftar toko dan aktivitas marketplace";
+            default:            return "Aplikasi siap menerima pesanan";
+        }
+    }
+
+    /** Ajakan belanja yang sopan untuk pembeli. Bergantian setiap 45 detik agar tidak monoton. */
+    private String buyerPromo() {
+        String[] pesan = {
+            "Selamat datang di HARINSHOP! Temukan produk pilihan dari toko-toko desa sekitar.",
+            "Lagi cari sesuatu? Belanja di toko desa jadi lebih mudah, cukup pesan lewat HARINSHOP.",
+            "Dukung usaha warga desa dengan berbelanja di HARINSHOP. Kami siap melayani pesanan Anda.",
+            "Ada yang Anda butuhkan hari ini? Yuk pesan sekarang, toko-toko desa siap melayani."
+        };
+        int i = (int) ((System.currentTimeMillis() / 45000L) % pesan.length);
+        return pesan[i];
+    }
+
     /** Pesan status cetak yang menjelaskan penyebab sebenarnya. */
     private String cetakMessage(JSONObject q) {
         if (q == null) return "Cetak: server tidak menjawab, cek koneksi";
         String m = q.optString("message", "");
         if (m.contains("Belum login")) return "Belum login — buka aplikasi & login";
-        if (m.contains("Toko tidak")) return "Akun ini bukan penjual atau kasir — cetak tidak tersedia";
+        if (m.contains("bukan penjual")) return idleText();
+        if (m.contains("Toko")) return "Toko belum dipilih — cetak tidak tersedia";
         return "Cetak: " + (m.isEmpty() ? "tidak bisa dibaca" : m);
     }
 
