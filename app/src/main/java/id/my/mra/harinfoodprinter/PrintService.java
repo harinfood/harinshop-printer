@@ -101,7 +101,7 @@ public class PrintService extends Service {
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
-        b.setContentTitle("Harinfood Pos aktif")
+        b.setContentTitle(headline())
          .setContentText(text)
          .setStyle(new Notification.BigTextStyle().bigText(text))
          .setSmallIcon(R.drawable.ic_stat_harin)
@@ -231,6 +231,29 @@ public class PrintService extends Service {
             if (loc == null) return String.valueOf(code);
             return code + " → " + (loc.length() > 70 ? loc.substring(0, 70) + "…" : loc);
         } catch (Exception e) { return "?"; }
+    }
+
+    /** Judul notifikasi layanan yang menarik perhatian, disesuaikan dengan peran akun. */
+    private String headline() {
+        String role = getSharedPreferences("harin", Context.MODE_PRIVATE).getString("role", "");
+        switch (role) {
+            case "seller":      return "Toko Anda sedang aktif, ayo cek laporannya!";
+            case "cashier":     return "Siap melayani pelanggan hari ini!";
+            case "buyer":       return buyerHeadline();
+            case "super_admin": return "Pantau marketplace hari ini";
+            default:            return "HARINSHOP siap melayani Anda";
+        }
+    }
+
+    /** Judul untuk pembeli, berganti bersama kalimat ajakan agar keduanya selalu selaras. */
+    private String buyerHeadline() {
+        String[] h = {
+            "Temukan produk pilihan hari ini!",
+            "Lagi cari sesuatu?",
+            "Dukung usaha warga desa",
+            "Ada yang Anda butuhkan?"
+        };
+        return h[(int) ((System.currentTimeMillis() / 45000L) % h.length)];
     }
 
     /** Pesan singkat di notifikasi layanan, disesuaikan dengan peran akun yang sedang login. */
