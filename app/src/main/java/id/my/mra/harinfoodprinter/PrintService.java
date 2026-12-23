@@ -104,7 +104,8 @@ public class PrintService extends Service {
         b.setContentTitle("Harinfood Pos aktif")
          .setContentText(text)
          .setStyle(new Notification.BigTextStyle().bigText(text))
-         .setSmallIcon(android.R.drawable.ic_menu_info_details)
+         .setSmallIcon(R.drawable.ic_stat_harin)
+         .setColor(0xFFF28C28)
          .setContentIntent(pi)
          .setOngoing(true);
         return b.build();
