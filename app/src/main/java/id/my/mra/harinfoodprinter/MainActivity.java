@@ -586,6 +586,19 @@ public class MainActivity extends Activity {
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (!request.isForMainFrame()) return;
+                String url = android.text.TextUtils.htmlEncode(request.getUrl().toString());
+                view.loadDataWithBaseURL(START_URL,
+                    "<meta name=viewport content='width=device-width,initial-scale=1'>"
+                    + "<body style='font:17px sans-serif;text-align:center;padding:30vh 24px'>"
+                    + "<h2>Tidak ada koneksi</h2><p>Periksa internet Anda, lalu coba lagi.</p>"
+                    + "<a href='" + url + "' style='display:inline-block;padding:14px 28px;border-radius:12px;"
+                    + "background:#F97316;color:#fff;text-decoration:none'>Coba lagi</a></body>",
+                    "text/html", "UTF-8", null);
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 view.evaluateJavascript(HOOK_JS, null); // unduhan blob (mis. QRIS) & window.print di halaman utama
             }
@@ -594,7 +607,10 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
                 Uri u = request.getUrl();
                 String scheme = u.getScheme() == null ? "" : u.getScheme();
-                if (scheme.equals("http") || scheme.equals("https")) return false; // tetap di dalam aplikasi
+                // Hanya alamat toko sendiri yang boleh dimuat di dalam aplikasi, karena halaman di sini
+                // punya akses ke jembatan printer, GPS, dan login. Situs lain dibuka di browser.
+                if (scheme.equals("https") && HOST.equals(u.getHost())) return false;
+                if (!request.isForMainFrame()) return false;
                 try { // tel:, wa.me, intent:, dsb. dibuka aplikasi lain
                     Intent i = new Intent(Intent.ACTION_VIEW, u);
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -678,7 +694,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (requestCode == BT_PERM_REQ) {
-            if (prefs().getBoolean("bgservice", false)) startBgService();
+            startBgService(); // notifikasi pesanan harus jalan walau cetak otomatis belum diaktifkan
             return;
         }
         if (requestCode != LOCATION_PERM_REQ) return;
