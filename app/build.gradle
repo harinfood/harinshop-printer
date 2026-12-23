@@ -2,6 +2,17 @@ plugins {
     id 'com.android.application'
 }
 
+// Keystore RILIS dibaca dari environment variable (lokal) / GitHub Secrets (CI). Tidak pernah disimpan di repo.
+def relStoreFile = System.getenv('HARIN_KEYSTORE_FILE')
+def relStorePass = System.getenv('HARIN_KEYSTORE_PASSWORD')
+def relKeyAlias  = System.getenv('HARIN_KEY_ALIAS')
+def relKeyPass   = System.getenv('HARIN_KEY_PASSWORD')
+def relValues = [relStoreFile, relStorePass, relKeyAlias, relKeyPass]
+def hasReleaseKey = relValues.every { it?.trim() } && file(relStoreFile).isFile()
+if (!hasReleaseKey && relValues.any { it?.trim() }) {
+    logger.warn('HARINSHOP: konfigurasi keystore rilis tidak lengkap atau berkas tidak ada; APK release TIDAK ditandatangani.')
+}
+
 android {
     namespace 'id.my.mra.harinfoodprinter'
     compileSdk 34
@@ -21,6 +32,14 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (hasReleaseKey) {
+            release {
+                storeFile file(relStoreFile)
+                storePassword relStorePass
+                keyAlias relKeyAlias
+                keyPassword relKeyPass
+            }
+        }
     }
 
     buildTypes {
@@ -29,7 +48,8 @@ android {
         }
         release {
             minifyEnabled false
-            signingConfig signingConfigs.debug
+            // Tanpa keystore rilis: APK release dibiarkan unsigned (tidak pernah jatuh ke kunci debug).
+            signingConfig hasReleaseKey ? signingConfigs.release : null
         }
     }
     compileOptions {

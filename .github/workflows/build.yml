@@ -1,5 +1,13 @@
 name: Build APK
 
+# Build rilis bertanda tangan memerlukan 4 GitHub Secrets
+# (Settings > Secrets and variables > Actions > New repository secret):
+#   HARIN_KEYSTORE_BASE64    isi berkas keystore rilis dalam base64  (base64 -w0 harin-release.jks)
+#   HARIN_KEYSTORE_PASSWORD  password keystore
+#   HARIN_KEY_ALIAS          alias kunci
+#   HARIN_KEY_PASSWORD       password kunci
+# Jika keempatnya kosong, hanya APK debug yang dibuat (seperti sebelumnya).
+
 on:
   push:
     branches: [ main, master ]
@@ -36,3 +44,43 @@ jobs:
         with:
           name: HarinshopPrinter-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Siapkan keystore rilis
+        id: ks
+        env:
+          HARIN_KEYSTORE_BASE64: ${{ secrets.HARIN_KEYSTORE_BASE64 }}
+          HARIN_KEYSTORE_PASSWORD: ${{ secrets.HARIN_KEYSTORE_PASSWORD }}
+          HARIN_KEY_ALIAS: ${{ secrets.HARIN_KEY_ALIAS }}
+          HARIN_KEY_PASSWORD: ${{ secrets.HARIN_KEY_PASSWORD }}
+        run: |
+          if [ -z "$HARIN_KEYSTORE_BASE64$HARIN_KEYSTORE_PASSWORD$HARIN_KEY_ALIAS$HARIN_KEY_PASSWORD" ]; then
+            echo "Secrets rilis belum diisi - build rilis dilewati."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for v in HARIN_KEYSTORE_BASE64 HARIN_KEYSTORE_PASSWORD HARIN_KEY_ALIAS HARIN_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v belum diisi"; exit 1; fi
+          done
+          printf '%s' "$HARIN_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/harin-release.jks"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build release APK
+        if: steps.ks.outputs.ready == 'true'
+        env:
+          HARIN_KEYSTORE_FILE: ${{ runner.temp }}/harin-release.jks
+          HARIN_KEYSTORE_PASSWORD: ${{ secrets.HARIN_KEYSTORE_PASSWORD }}
+          HARIN_KEY_ALIAS: ${{ secrets.HARIN_KEY_ALIAS }}
+          HARIN_KEY_PASSWORD: ${{ secrets.HARIN_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Unggah APK rilis
+        if: steps.ks.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: HarinshopPrinter-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Hapus keystore sementara
+        if: always()
+        run: rm -f "$RUNNER_TEMP/harin-release.jks"

@@ -1,0 +1,12 @@
+# Kunci tanda tangan tidak boleh masuk repository
+*.keystore
+*.jks
+
+# Keystore DEBUG (password publik "android") tetap disertakan agar APK debug dari CI
+# selalu bertanda tangan sama dan bisa dipasang di atas versi lama.
+!app/harin-debug.keystore
+
+# Hasil build
+.gradle/
+build/
+local.properties
