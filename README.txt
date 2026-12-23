@@ -34,3 +34,15 @@ Memakai aplikasi:
 Memperbarui aplikasi: ubah kode, lalu di Termux:
      git add . && git commit -m "update" && git push
 Setiap push otomatis membuat APK baru. Pasang APK baru di atas versi lama (ID aplikasi sama).
+
+
+PEMBARUAN 1.4.17 (COMMERCIAL HARDENING)
+- Mixed content WebView dinonaktifkan (HTTPS only).
+- Akses file/content lokal dinonaktifkan pada WebView utama dan popup.
+- Safe Browsing WebView diaktifkan pada Android 8.0+.
+- Navigasi/redirect WebView utama dibatasi ke HTTPS dan host toko yang dikonfigurasi.
+- Versi aplikasi dinaikkan ke 1.4.17 (versionCode 23).
+
+Catatan: APK release perlu ditandatangani dengan keystore rilis milik penerbit.
+Build dari source ZIP ini tidak menyertakan keystore produksi. Uji cetak Bluetooth, popup struk,
+unduhan laporan, login Google, dan geolokasi pada perangkat fisik sebelum distribusi.

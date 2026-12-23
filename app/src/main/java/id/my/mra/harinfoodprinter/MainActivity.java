@@ -441,7 +441,9 @@ public class MainActivity extends Activity {
         ps.setLoadWithOverviewMode(true);
         ps.setBuiltInZoomControls(true);
         ps.setDisplayZoomControls(false);
-        ps.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        ps.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        ps.setAllowFileAccess(false);
+        ps.setAllowContentAccess(false);
         p.addJavascriptInterface(new NativeBridge(p), "HarinNative");
         p.setDownloadListener(downloadListener(p));
         p.setWebChromeClient(new WebChromeClient() {
@@ -572,8 +574,10 @@ public class MainActivity extends Activity {
         st.setJavaScriptEnabled(true);
         st.setDomStorageEnabled(true);
         st.setMediaPlaybackRequiresUserGesture(false);
-        st.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        st.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         st.setAllowFileAccess(false);
+        st.setAllowContentAccess(false);
+        if (Build.VERSION.SDK_INT >= 26) st.setSafeBrowsingEnabled(true);
 
         webView.addJavascriptInterface(new PrintBridge(), "HarinPrint");
         webView.addJavascriptInterface(new GpsBridge(), "HarinGps");
@@ -585,6 +589,16 @@ public class MainActivity extends Activity {
         st.setJavaScriptCanOpenWindowsAutomatically(true);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                Uri current = Uri.parse(url == null ? "" : url);
+                if (!"https".equalsIgnoreCase(current.getScheme()) || !HOST.equalsIgnoreCase(current.getHost())) {
+                    view.stopLoading();
+                    openExternal(url);
+                    view.post(() -> view.loadUrl(START_URL));
+                }
+            }
+
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
                 if (!request.isForMainFrame()) return;
