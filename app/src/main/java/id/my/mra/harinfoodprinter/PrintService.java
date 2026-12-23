@@ -215,6 +215,16 @@ public class PrintService extends Service {
         }
     }
 
+    /** Balasan gagal dalam bentuk JSON, supaya pesan status bisa menyebut kode HTTP-nya. */
+    private JSONObject errJson(String message) {
+        try { return new JSONObject().put("status", "error").put("message", message); }
+        catch (Exception e) { return null; }
+    }
+
+    private String safeCode(HttpURLConnection c) {
+        try { return String.valueOf(c.getResponseCode()); } catch (Exception e) { return "?"; }
+    }
+
     /** Pesan status cetak yang menjelaskan penyebab sebenarnya. */
     private String cetakMessage(JSONObject q) {
         if (q == null) return "Cetak: server tidak menjawab, cek koneksi";
@@ -256,13 +266,13 @@ public class PrintService extends Service {
             c.setRequestProperty("Cookie", cookie);
             c.setRequestProperty("Accept", "application/json");
             InputStream is = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
-            if (is == null) return null;
+            if (is == null) return errJson("HTTP " + safeCode(c));
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
             while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
             is.close();
-            try { return new JSONObject(bo.toString("UTF-8")); } catch (Exception e) { return null; }
+            try { return new JSONObject(bo.toString("UTF-8")); } catch (Exception e) { return errJson("Balasan bukan JSON (HTTP " + safeCode(c) + ")"); }
         } finally {
             c.disconnect();
         }
@@ -387,13 +397,13 @@ public class PrintService extends Service {
             }
             int code = c.getResponseCode();
             InputStream is = code >= 400 ? c.getErrorStream() : c.getInputStream();
-            if (is == null) return null;
+            if (is == null) return errJson("HTTP " + safeCode(c));
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
             while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
             is.close();
-            try { return new JSONObject(bo.toString("UTF-8")); } catch (Exception e) { return null; }
+            try { return new JSONObject(bo.toString("UTF-8")); } catch (Exception e) { return errJson("Balasan bukan JSON (HTTP " + safeCode(c) + ")"); }
         } finally {
             c.disconnect();
         }
