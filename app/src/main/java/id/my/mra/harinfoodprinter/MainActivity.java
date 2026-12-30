@@ -83,7 +83,7 @@ import com.google.android.gms.location.Priority;
 public class MainActivity extends Activity {
 
     // Ganti kalau alamat aplikasi Anda berubah
-    private static final String START_URL = "https://toko.harinfood.mra.my.id/seller/login.php";
+    private static final String START_URL = "https://toko.harinfood.mra.my.id/index.php?source=app";
     private static final int FILE_CHOOSER_REQ = 4711;
     private static final int GPS_RESOLVE_REQ = 4712;
     private static final int LOCATION_PERM_REQ = 4713;
