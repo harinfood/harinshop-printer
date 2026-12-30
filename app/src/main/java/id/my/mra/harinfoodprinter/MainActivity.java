@@ -674,15 +674,7 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onShowFileChooser(WebView w, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
-                filePathCallback = callback;
-                try {
-                    startActivityForResult(params.createIntent(), FILE_CHOOSER_REQ);
-                } catch (Exception e) {
-                    filePathCallback = null;
-                    return false;
-                }
-                return true;
+                return CameraFileChooser.open(MainActivity.this, callback, params);
             }
         });
 
@@ -724,6 +716,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == GPS_RESOLVE_REQ) { notifyGps(resultCode == RESULT_OK); return; }
+        if (requestCode == CameraFileChooser.REQ_FILE) { CameraFileChooser.onResult(requestCode, resultCode, data); return; }
         if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {
             filePathCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
             filePathCallback = null;
