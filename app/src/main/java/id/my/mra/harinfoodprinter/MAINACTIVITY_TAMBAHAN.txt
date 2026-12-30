@@ -1,1 +1,23 @@
 
+=== Tambahkan ke MainActivity.java (di dalam kelas MainActivity) ===
+
+Di tempat WebView dibuat (setelah webView ditemukan / dibuat), tambahkan atau gabungkan:
+
+    webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+        @Override
+        public boolean onShowFileChooser(android.webkit.WebView v,
+                android.webkit.ValueCallback<android.net.Uri[]> cb,
+                android.webkit.WebChromeClient.FileChooserParams params) {
+            return CameraFileChooser.open(MainActivity.this, cb, params);
+        }
+    });
+
+Dan tambahkan method ini (jika belum ada onActivityResult; jika sudah ada, cukup panggil baris CameraFileChooser di dalamnya):
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        CameraFileChooser.onResult(requestCode, resultCode, data);
+    }
+
+Jika MainActivity sudah punya WebChromeClient (misalnya untuk lokasi), tambahkan hanya method onShowFileChooser ke dalam kelas yang sudah ada.
