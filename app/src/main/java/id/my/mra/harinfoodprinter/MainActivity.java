@@ -82,6 +82,9 @@ import com.google.android.gms.location.Priority;
  */
 public class MainActivity extends Activity {
 
+    private ContactPicker contactPicker;
+
+
     // Ganti kalau alamat aplikasi Anda berubah
     private static final String START_URL = "https://toko.harinfood.mra.my.id/index.php?source=app";
     private static final int FILE_CHOOSER_REQ = 4711;
@@ -566,6 +569,8 @@ public class MainActivity extends Activity {
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), BT_PERM_REQ);
 
         webView = new WebView(this);
+        contactPicker = new ContactPicker(this, webView);
+        webView.addJavascriptInterface(contactPicker, "HarinContact");
         root = new FrameLayout(this);
         root.addView(webView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -715,6 +720,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (contactPicker != null && contactPicker.handle(requestCode, resultCode, data)) return;
         if (requestCode == GPS_RESOLVE_REQ) { notifyGps(resultCode == RESULT_OK); return; }
         if (requestCode == CameraFileChooser.REQ_FILE) { CameraFileChooser.onResult(requestCode, resultCode, data); return; }
         if (requestCode == FILE_CHOOSER_REQ && filePathCallback != null) {

@@ -21,8 +21,8 @@ android {
         applicationId "id.my.mra.harinshop.printer"
         minSdk 24
         targetSdk 34
-        versionCode 32
-        versionName "1.5.10"
+        versionCode 33
+        versionName "1.5.11"
     }
 
     signingConfigs {
